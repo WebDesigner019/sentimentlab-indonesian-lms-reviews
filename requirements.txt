@@ -1,8 +1,9 @@
-pandas>=2.2
-numpy>=1.26
+# Tested versions. scikit-learn must match the version the saved models were trained with.
 scikit-learn==1.10.0
 Sastrawi==1.0.1
-openpyxl>=3.1
-joblib>=1.4
-streamlit>=1.50
-plotly>=5.20
+streamlit==1.68.0
+pandas==3.1.2
+numpy==2.5.5
+plotly==7.2.0
+openpyxl==3.1.5
+joblib==1.6.0

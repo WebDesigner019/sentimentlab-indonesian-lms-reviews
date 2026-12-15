@@ -1,5 +1,5 @@
-# SentimentLab theme. Streamlit reads this when started from the SentimentLab folder
-# (run_app.bat does that).
+# SentimentLab theme. Streamlit reads this when started from the repository root
+# (run_app.bat and Streamlit Community Cloud both do that).
 [theme]
 base = "light"
 primaryColor = "#2E3192"
