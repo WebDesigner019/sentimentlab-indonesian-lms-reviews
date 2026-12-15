@@ -66,6 +66,8 @@ def load_gold_labels(df: pd.DataFrame):
             continue
         stats = {"sheet": path.name}
         sheet = pd.read_excel(path, sheet_name="Label").set_index("review_id")
+        if "final_label" not in sheet.columns and "label" in sheet.columns:  # simplified checking sheet
+            sheet = sheet.rename(columns={"label": "final_label"})
         final = norm(sheet["final_label"])
         usable = final.isin(LABELS)
         if "checked" in sheet.columns:
@@ -153,7 +155,7 @@ def main() -> None:
     for name in best.values():
         pred = fitted[name][1]
         wrong = test.assign(true=y_gold.values, pred=pred)[lambda d: d["true"] != d["pred"]]
-        rows.append(wrong.assign(model=name)[["model", "app_name", "star_rating", "review_body",
+        rows.append(wrong.assign(model=name)[["model", "app_code", "star_rating", "review_body",
                                                "text_clean", "true", "pred"]])
     REPORTS.mkdir(exist_ok=True)
     pd.concat(rows).to_csv(REPORTS / "misclassified.csv")

@@ -2,7 +2,8 @@
 
 Run from the SentimentLab folder:   streamlit run app/app.py
 (or double-click run_app.bat). The theme lives in .streamlit/config.toml, the CSS in app/style.css.
-Earlier versions are kept as app/app_old.py (plain) and app/app_v2.py (indigo design).
+The app reads only aggregate counts (app/data), trained models (models/) and metrics (reports/),
+never the review text itself, so it is safe to deploy publicly. Apps appear as codes (App A, App B, ...).
 """
 import html
 import json
@@ -55,9 +56,22 @@ def load_models():
     return models
 
 
+DATA = APP / "data"
+
+
 @st.cache_data(show_spinner=False)
-def load_dataset():
-    return pd.read_csv(ROOT / "data" / "processed" / "lms_reviews.csv", parse_dates=["review_date"])
+def load_counts():
+    return pd.read_csv(DATA / "overview_counts.csv")
+
+
+@st.cache_data(show_spinner=False)
+def load_words():
+    return pd.read_csv(DATA / "overview_words.csv")
+
+
+@st.cache_data(show_spinner=False)
+def load_facts():
+    return json.loads((DATA / "dataset_facts.json").read_text(encoding="utf-8"))
 
 
 @st.cache_data(show_spinner=False)
@@ -83,11 +97,6 @@ def predict_df(pipe, clean_texts):
     return sc.idxmax(axis=1).values, sc.max(axis=1).round(3).values
 
 
-@st.cache_data(show_spinner="Classifying the reviews...")
-def dataset_predictions(model_label: str):
-    return predict_df(load_models()[model_label][0], load_dataset()["text_clean"].fillna(""))
-
-
 # ---------------------------------------------------------------- presentation helpers
 def esc(x) -> str:
     return html.escape(str(x))
@@ -102,8 +111,9 @@ def pill(label: str, big: bool = False) -> str:
             f"{NAME[label]}</span>")
 
 
-def split_bar(labels: pd.Series) -> str:
-    counts = labels.value_counts().reindex(LABELS, fill_value=0)
+def split_bar(labels: pd.Series, counted: bool = False) -> str:
+    """Sentiment split bar from a Series of labels, or (counted=True) of counts indexed by label."""
+    counts = (labels if counted else labels.value_counts()).reindex(LABELS, fill_value=0)
     total = max(int(counts.sum()), 1)
     bar, lab = [], []
     for k, n in counts.items():
@@ -183,48 +193,51 @@ def overview():
             st.page_link(page, label=link, icon=page.icon)
     st.html("<div style='height:1.2rem'></div>")
 
-    full = load_dataset()
-    st.subheader(f"What {len(full):,} reviews say")
-    data = full.copy()
+    counts, words, facts = load_counts(), load_words(), load_facts()
+    st.subheader(f"What {facts['reviews']:,} reviews say")
     a, b = st.columns([1, 1.4], vertical_alignment="bottom")
     source = a.radio("Sentiment source", ["Model prediction", "Star rating"], horizontal=True,
                      help="Model prediction uses the model chosen in the sidebar. "
                           "Star rating: 1-2 stars Negative, 3 Neutral, 4-5 Positive.")
-    apps = b.multiselect("Apps", sorted(data["app_name"].unique()), placeholder="All apps")
-    if source == "Model prediction":
-        data["sentiment"], data["confidence"] = dataset_predictions(st.session_state["model"])
-    else:
-        data["sentiment"] = data["star_label"]
+    codes = sorted(counts["app_code"].unique(), key=lambda c: (len(c), c))
+    apps = b.multiselect("Apps", codes, placeholder="All apps",
+                         help="App names are replaced by codes, ordered by number of reviews.")
+    src = {"Naive Bayes": "nb", "Linear SVM": "svm"}[st.session_state["model"]] \
+        if source == "Model prediction" else "star"
+    data = counts[counts["source"] == src]
+    wdata = words[words["source"] == src]
     if apps:
-        data = data[data["app_name"].isin(apps)]
+        data, wdata = data[data["app_code"].isin(apps)], wdata[wdata["app_code"].isin(apps)]
     if data.empty:
         st.info("No reviews match this filter. Clear the app filter to see all apps.")
         return
 
-    years = data["review_date"].dt.year
-    n_apps = data["app_name"].nunique()
-    st.html(split_bar(data["sentiment"]) +
-            f"<p class='sl-facts'>{len(data):,} reviews from {n_apps} app{'s' if n_apps != 1 else ''}, "
-            f"{years.min()} to {years.max()}, average rating {data['star_rating'].mean():.2f} stars.</p>")
+    n_apps = data["app_code"].nunique()
+    st.html(split_bar(data.groupby("sentiment")["reviews"].sum(), counted=True) +
+            f"<p class='sl-facts'>{int(data['reviews'].sum()):,} reviews from {n_apps} "
+            f"app{'s' if n_apps != 1 else ''}, {data['year'].min()} to {data['year'].max()}, "
+            f"average rating {data['star_sum'].sum() / data['reviews'].sum():.2f} stars.</p>")
 
-    data["Sentiment"] = data["sentiment"].map(NAME)
+    data = data.assign(Sentiment=data["sentiment"].map(NAME))
     st.subheader("Sentiment by app")
-    top_apps = data["app_name"].value_counts().head(12).index
-    by_app = (data[data["app_name"].isin(top_apps)].groupby(["app_name", "Sentiment"]).size()
-              .reset_index(name="reviews"))
-    by_app["share"] = by_app["reviews"] / by_app.groupby("app_name")["reviews"].transform("sum") * 100
-    order = by_app[by_app["Sentiment"] == "Negative"].sort_values("share")["app_name"].tolist()
+    per_app = data.groupby("app_code")["reviews"].sum().sort_values(ascending=False)
+    top_apps = per_app.head(12).index
+    by_app = (data[data["app_code"].isin(top_apps)].groupby(["app_code", "Sentiment"])["reviews"].sum()
+              .reset_index())
+    by_app["share"] = by_app["reviews"] / by_app.groupby("app_code")["reviews"].transform("sum") * 100
+    order = by_app[by_app["Sentiment"] == "Negative"].sort_values("share")["app_code"].tolist()
     order += [x for x in top_apps if x not in order]
-    fig = px.bar(by_app, y="app_name", x="share", color="Sentiment", orientation="h",
+    fig = px.bar(by_app, y="app_code", x="share", color="Sentiment", orientation="h",
                  color_discrete_map=COLORS_BY_NAME,
-                 category_orders={"Sentiment": NAMES, "app_name": order},
+                 category_orders={"Sentiment": NAMES, "app_code": order},
                  hover_data={"reviews": True, "share": ":.1f"},
-                 labels={"share": "Share of the app's reviews (%)", "app_name": ""})
+                 labels={"share": "Share of the app's reviews (%)", "app_code": ""})
     fig.update_xaxes(range=[0, 100])
     chart(style_fig(fig, 440))
-    st.caption("The 12 apps with the most reviews, most negative at the bottom.")
+    st.caption("The 12 apps with the most reviews, most negative at the bottom. "
+               "Apps are anonymized: App A has the most reviews.")
     st.subheader("Reviews per year")
-    by_year = data.assign(year=years).groupby(["year", "Sentiment"]).size().reset_index(name="reviews")
+    by_year = data.groupby(["year", "Sentiment"])["reviews"].sum().reset_index()
     fig = px.bar(by_year, x="year", y="reviews", color="Sentiment",
                  color_discrete_map=COLORS_BY_NAME, category_orders={"Sentiment": NAMES},
                  labels={"year": "Year", "reviews": "Reviews"})
@@ -232,21 +245,15 @@ def overview():
     chart(style_fig(fig, 340))
 
     st.subheader("Most frequent words")
-    st.caption("After preprocessing, so words are in their root form and common words are removed.")
+    st.caption("After preprocessing, so words are in their root form and common words are removed. "
+               "Campus, app and city names were replaced by namakampus and namakota before training.")
     for col, lab in zip(st.columns(3, gap="large"), LABELS):
-        words = data.loc[data["sentiment"] == lab, "text_clean"].fillna("").str.split().explode()
-        top = words.value_counts().head(12).sort_values()
+        top = (wdata[wdata["sentiment"] == lab].groupby("word")["count"].sum()
+               .sort_values(ascending=False).head(12).sort_values())
         fig = go.Figure(go.Bar(x=top.values, y=top.index, orientation="h", marker_color=COLORS[lab]))
         fig.update_xaxes(title="Times used")
         col.markdown(f"**{NAME[lab]}**")
         chart(style_fig(fig, 380, legend=False), col)
-
-    with st.expander("Show the reviews"):
-        table = data[["app_name", "review_date", "star_rating", "review_body", "Sentiment"]].rename(
-            columns={"app_name": "App", "review_date": "Date", "star_rating": "Stars",
-                     "review_body": "Review"})
-        st.dataframe(table.style.map(sentiment_cells, subset=["Sentiment"]), width="stretch",
-                     hide_index=True, column_config={"Date": st.column_config.DateColumn(format="YYYY-MM-DD")})
 
 
 # ---------------------------------------------------------------- try a review
@@ -319,8 +326,8 @@ def classify_file():
     st.markdown("**1. Upload a file**")
     up = st.file_uploader("CSV or Excel file with one review per row", type=["csv", "xlsx"])
     a, b, _ = st.columns([1, 1, 2])
-    if a.button("Use sample dataset", width="stretch"):
-        st.session_state["upload_df"] = load_dataset()[["app_name", "review_body", "star_rating", "text_clean"]]
+    if a.button("Use sample reviews", width="stretch"):
+        st.session_state["upload_df"] = pd.read_csv(DATA / "sample_reviews.csv")
         st.session_state["upload_name"] = "sample"
         st.session_state.pop("result", None)
     template = "review\nAplikasinya sangat membantu kuliah online\nSering error saat presensi\n"
@@ -332,11 +339,11 @@ def classify_file():
         st.session_state.pop("result", None)
     df = st.session_state.get("upload_df")
     if df is None:
-        st.caption("No file yet. Upload one, or use the sample dataset of 3,104 LMS reviews.")
+        st.caption("No file yet. Upload one, or try 20 sample reviews written for this demo.")
         return
 
     st.markdown("**2. Choose the text column**")
-    text_cols = [c for c in df.columns if c != "text_clean"
+    text_cols = [c for c in df.columns if c not in ("text_clean", "sentiment", "confidence")
                  and (df[c].dtype == object or pd.api.types.is_string_dtype(df[c]))]
     if not text_cols:
         st.error("This file has no text column. Add a column with the review text and upload it again.")
@@ -347,17 +354,15 @@ def classify_file():
     st.markdown("**3. Classify**")
     if st.button("Classify reviews", type="primary"):
         res = df.copy()
-        if not (col == "review_body" and "text_clean" in res):  # the sample data is already preprocessed
-            bar = st.progress(0.0, "Preprocessing...")
-            texts = res[col].fillna("").astype(str).tolist()
-            clean = []
-            for i, t in enumerate(texts):
-                clean.append(preprocess(t))
-                if i % 50 == 0:
-                    bar.progress(i / len(texts), f"Preprocessing {i:,} of {len(texts):,} reviews")
-            bar.empty()
-            res["text_clean"] = clean
-        res["text_clean"] = res["text_clean"].fillna("")
+        bar = st.progress(0.0, "Preprocessing...")
+        texts = res[col].fillna("").astype(str).tolist()
+        clean = []
+        for i, t in enumerate(texts):
+            clean.append(preprocess(t))
+            if i % 50 == 0:
+                bar.progress(i / len(texts), f"Preprocessing {i:,} of {len(texts):,} reviews")
+        bar.empty()
+        res["text_clean"] = clean
         label, pipe, _ = current()
         sent, conf = predict_df(pipe, res["text_clean"])
         res["sentiment"], res["confidence"] = [NAME[x] for x in sent], conf
@@ -446,27 +451,40 @@ def model_results():
                         width="stretch", height=560, hide_index=True)
 
     with tabs[3]:
-        err = ROOT / "reports" / "misclassified.csv"
-        if not err.exists():
-            st.info("No error file yet. Run `python src/train.py`.")
-            return
-        e = pd.read_csv(err)
-        if st.checkbox("Only show errors involving Neutral", True):
-            e = e[(e["true"] == "neutral") | (e["pred"] == "neutral")]
-        e = pd.DataFrame({"Model": e["model"].map(CONFIG_NAME), "App": e["app_name"],
-                          "Review": e["review_body"], "True": e["true"].map(NAME),
-                          "Predicted": e["pred"].map(NAME)})
-        st.caption(f"{len(e):,} wrongly classified test reviews")
-        st.dataframe(e.style.map(sentiment_cells, subset=["True", "Predicted"]),
-                     width="stretch", height=480, hide_index=True)
+        name = metrics["selected"]["nb"]
+        cm = np.array(res[name]["confusion_matrix"])
+        wrong = [{"True": NAME[t], "Predicted": NAME[p], "Reviews": int(cm[i, j])}
+                 for i, t in enumerate(LABELS) for j, p in enumerate(LABELS) if i != j]
+        st.caption(f"{CONFIG_NAME[name]}: {int(cm.sum() - np.trace(cm))} of {int(cm.sum())} test reviews "
+                   "are classified wrongly. The most frequent mistakes:")
+        st.dataframe(pd.DataFrame(wrong).sort_values("Reviews", ascending=False)
+                     .style.map(sentiment_cells, subset=["True", "Predicted"]),
+                     width="stretch", hide_index=True)
+        st.subheader("Why the models get it wrong")
+        st.caption("Examples are paraphrased; the original reviews are not published.")
+        st.dataframe(pd.DataFrame(ERROR_PATTERNS, columns=["Cause", "Example (paraphrased)", "True", "Predicted"])
+                     .style.map(sentiment_cells, subset=["True", "Predicted"]),
+                     width="stretch", hide_index=True)
+
+
+ERROR_PATTERNS = [
+    ("Noisy star labels: a polite feature request with 4 stars", "Please add an option to change the profile photo.",
+     "Neutral", "Positive"),
+    ("Stemming: 'diperbaiki' (to be fixed) becomes 'baik' (good)", "Please fix the bug, it keeps logging me out.",
+     "Negative", "Positive"),
+    ("Mixed review: a complaint and praise together", "Login sometimes fails, but overall the app is good.",
+     "Neutral", "Negative"),
+    ("Regional language the model never saw", "A two-word review in a regional language meaning 'it is great'.",
+     "Positive", "Negative"),
+    ("Sarcasm", "Great app, it only crashes every single time I need it.", "Negative", "Positive"),
+]
 
 
 # ---------------------------------------------------------------- about
 def about():
     page_head("About", "What this project is and how it was built.")
-    data = load_dataset()
-    n_gold = int(data["in_gold"].sum())
-    years = data["review_date"].dt.year
+    facts = load_facts()
+    n_gold = facts["test_reviews"]
     st.write("SentimentLab analyses what students write about their university's learning and "
              "student portal apps on Google Play. It compares two classic machine learning models, "
              "Multinomial Naive Bayes and Linear SVM, on Indonesian review text.")
@@ -475,7 +493,8 @@ def about():
     with left:
         st.subheader("Method")
         steps = [
-            ("Data", "Public Google Play reviews of Indonesian university LMS and student portal apps."),
+            ("Data", "Public Google Play reviews of Indonesian university LMS and student portal apps. "
+                     "Apps are anonymized and campus names in the text are masked."),
             ("Labels", "Training labels come from the star rating: 1-2 Negative, 3 Neutral, 4-5 Positive."),
             ("Split", f"{n_gold} reviews (80 per star rating) are kept apart as the test set."),
             ("Preprocessing", "Case folding, cleaning, tokenization, slang normalization, stopword removal "
@@ -492,9 +511,10 @@ def about():
         st.subheader("Dataset")
         facts = pd.DataFrame({"": ["Reviews", "Apps", "Period", "Training reviews", "Test reviews",
                                    "Average rating"],
-                              "Value": [f"{len(data):,}", str(data["app_name"].nunique()),
-                                        f"{years.min()} to {years.max()}", f"{len(data) - n_gold:,}",
-                                        str(n_gold), f"{data['star_rating'].mean():.2f} stars"]})
+                              "Value": [f"{facts['reviews']:,}", str(facts["apps"]),
+                                        f"{facts['first_year']} to {facts['last_year']}",
+                                        f"{facts['reviews'] - n_gold:,}", str(n_gold),
+                                        f"{facts['average_rating']:.2f} stars"]})
         st.dataframe(facts, hide_index=True, width="stretch")
         st.subheader("Test labels")
         st.write("Star ratings do not always match what a review says, so the test reviews were labeled "

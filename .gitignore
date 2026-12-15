@@ -1,14 +1,15 @@
-# Data and anything derived from review text (added back later in anonymized form)
-data/
-labeling/
-reports/
-models/
-docs/screenshots/
+# Review data and anything that still contains review text or real app names.
+# These stay on the authors' machine; the app only needs app/data, models/ and reports/metrics.json.
+/data/
+/labeling/
+/reports/*
+!/reports/metrics.json
+/docs/screenshots/
 
 # Old app versions
-app/app_old.py
-app/app_v2.py
-app/style_v2.css
+/app/app_old.py
+/app/app_v2.py
+/app/style_v2.css
 
 # Python / environment
 __pycache__/

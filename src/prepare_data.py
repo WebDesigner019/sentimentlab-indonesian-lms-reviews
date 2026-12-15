@@ -1,12 +1,12 @@
 """Step 1: build the processed dataset and the gold-test labeling sheet.
 
 Outputs
-  data/processed/lms_reviews.csv        every usable Indonesian review, preprocessed,
+  data/processed/lms_reviews_named.csv  every usable Indonesian review, preprocessed,
                                         with a star-based label and an `in_gold` flag
   labeling/gold_labeling_sheet.xlsx     ~400 reviews for the team to hand-label
                                         (star rating hidden to avoid bias)
 
-Run:  python src/prepare_data.py
+Run:  python src/prepare_data.py   (then python src/anonymize.py)
 """
 from pathlib import Path
 
@@ -19,7 +19,7 @@ from preprocess import case_fold, clean, preprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 RAW = ROOT / "data" / "raw" / "Combined LMS App Review.xlsx"
-OUT = ROOT / "data" / "processed" / "lms_reviews.csv"
+OUT = ROOT / "data" / "processed" / "lms_reviews_named.csv"  # real app names: stays local
 SHEET = ROOT / "labeling" / "gold_labeling_sheet.xlsx"
 GOLD_PER_STAR = 80  # 5 stars x 80 = 400 reviews
 SEED = 42
