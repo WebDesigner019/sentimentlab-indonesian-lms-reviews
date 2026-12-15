@@ -1,0 +1,93 @@
+/* SentimentLab presentation layer. Injected once by app.py.
+   Indigo #2E3192, ink #1A1F36, muted #5B6178, line #E6E8F0,
+   negative #E5484D, neutral #8D96A8, positive #2F7BDE. */
+
+:root {
+  --sl-indigo: #2E3192;
+  --sl-ink: #1A1F36;
+  --sl-muted: #5B6178;
+  --sl-line: #E6E8F0;
+  --sl-surface: #FFFFFF;
+  --sl-mark: #FFF3B0;
+}
+
+/* ---------- frame ---------- */
+[data-testid="stHeader"] { background: transparent; }
+[data-testid="stMainBlockContainer"], .block-container {
+  max-width: 1120px;
+  padding-top: 2.4rem;
+  padding-bottom: 4rem;
+}
+h1, h2, h3 { letter-spacing: -0.015em; }
+:focus-visible { outline: 2px solid var(--sl-indigo) !important; outline-offset: 2px; }
+
+
+/* ---------- page header ---------- */
+.sl-page-head { margin: 0 0 1.6rem; }
+.sl-page-head h1 { font-size: 2rem; font-weight: 700; margin: 0 0 0.35rem; padding: 0; color: var(--sl-ink); }
+.sl-page-head p { color: var(--sl-muted); margin: 0; max-width: 68ch; font-size: 1rem; line-height: 1.5; }
+
+/* ---------- sentiment split bar ---------- */
+.sl-split { margin: 0.2rem 0 0; }
+.sl-split-bar { display: flex; gap: 2px; height: 18px; border-radius: 5px; overflow: hidden; }
+.sl-split-bar span { display: block; height: 100%; }
+.sl-split-labels { display: flex; gap: 2px; margin-top: 0.55rem; }
+.sl-split-labels div { min-width: 4.8rem; padding-right: 0.6rem; font-size: 0.85rem; color: var(--sl-muted); line-height: 1.3; }
+.sl-split-labels b { display: block; font-size: 1.3rem; font-weight: 700; color: var(--sl-ink); }
+.sl-facts { margin: 0.9rem 0 1.4rem; color: var(--sl-muted); font-size: 0.92rem; }
+.sl-facts b { color: var(--sl-ink); font-weight: 700; }
+
+/* ---------- label pill and confidence bars ---------- */
+.sl-pill { display: inline-block; color: #FFFFFF; font-weight: 700; border-radius: 999px; padding: 0.25rem 0.9rem; font-size: 0.95rem; }
+.sl-pill.big { font-size: 1.2rem; padding: 0.3rem 1.1rem; }
+.sl-conf { display: grid; grid-template-columns: 5.2rem 1fr 3rem; gap: 0.35rem 0.7rem; align-items: center; margin-top: 0.9rem; font-size: 0.88rem; }
+.sl-conf .track { height: 8px; background: #ECEEF6; border-radius: 4px; overflow: hidden; }
+.sl-conf .fill { height: 100%; border-radius: 4px; }
+.sl-conf .val { text-align: right; font-variant-numeric: tabular-nums; color: var(--sl-muted); }
+.sl-model-name { font-weight: 700; margin: 0 0 0.6rem; }
+.sl-model-name small { display: block; font-weight: 400; color: var(--sl-muted); font-size: 0.8rem; }
+
+/* ---------- preprocessing steps ---------- */
+.sl-steps { list-style: none; margin: 0; padding: 0; }
+.sl-step { display: grid; grid-template-columns: 2.2rem 1fr; gap: 0 1rem; padding-bottom: 1.3rem; position: relative; }
+.sl-step:not(:last-child)::before {
+  content: ""; position: absolute; left: 1.05rem; top: 2.2rem; bottom: 0.2rem;
+  width: 2px; background: var(--sl-line);
+}
+.sl-num {
+  width: 2.2rem; height: 2.2rem; border-radius: 50%; display: grid; place-items: center;
+  background: var(--sl-surface); border: 2px solid var(--sl-indigo); color: var(--sl-indigo); font-weight: 700;
+}
+.sl-step h4 { margin: 0.3rem 0 0.1rem; padding: 0; font-size: 1rem; font-weight: 700; color: var(--sl-ink); }
+.sl-step p { margin: 0 0 0.55rem; color: var(--sl-muted); font-size: 0.88rem; }
+.sl-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.sl-chip {
+  display: inline-flex; align-items: baseline; gap: 0.35rem;
+  background: var(--sl-surface); border: 1px solid var(--sl-line); border-radius: 6px;
+  padding: 0.15rem 0.55rem; font-size: 0.9rem; color: var(--sl-ink);
+}
+.sl-chip.changed { background: var(--sl-mark); border-color: #EBD77A; }
+.sl-chip.changed small { color: #6B5A10; font-size: 0.72rem; }
+.sl-chip.removed { opacity: 0.45; text-decoration: line-through; border-style: dashed; }
+.sl-text { background: var(--sl-surface); border: 1px solid var(--sl-line); border-radius: 8px; padding: 0.45rem 0.7rem; font-size: 0.92rem; }
+
+/* ---------- evaluation summary ---------- */
+.sl-stats { display: flex; flex-wrap: wrap; margin: 0 0 1.2rem; border: 1px solid var(--sl-line); border-radius: 12px; background: var(--sl-surface); }
+.sl-stat { flex: 1 1 200px; padding: 1rem 1.3rem; border-left: 1px solid var(--sl-line); }
+.sl-stat:first-child { border-left: none; }
+.sl-stat b { display: block; font-size: 1.6rem; font-weight: 700; color: var(--sl-ink); line-height: 1.15; }
+.sl-stat span { color: var(--sl-muted); font-size: 0.86rem; }
+
+/* ---------- about ---------- */
+.sl-method { counter-reset: m; list-style: none; padding: 0; margin: 0; }
+.sl-method li { counter-increment: m; display: grid; grid-template-columns: 2rem 1fr; gap: 0 0.9rem; padding: 0.75rem 0; border-top: 1px solid var(--sl-line); }
+.sl-method li::before { content: counter(m); font-weight: 700; color: var(--sl-indigo); font-size: 1.05rem; }
+.sl-method b { color: var(--sl-ink); }
+.sl-method span { color: var(--sl-muted); display: block; font-size: 0.92rem; max-width: 72ch; }
+
+@media (max-width: 640px) {
+  .sl-split-labels b { font-size: 1.05rem; }
+  .sl-split-labels div { font-size: 0.75rem; }
+  .sl-stat { border-left: none; border-top: 1px solid var(--sl-line); }
+  .sl-stat:first-child { border-top: none; }
+}

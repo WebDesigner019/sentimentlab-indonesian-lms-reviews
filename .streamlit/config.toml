@@ -1,0 +1,25 @@
+# SentimentLab theme. Streamlit reads this when started from the SentimentLab folder
+# (run_app.bat does that).
+[theme]
+base = "light"
+primaryColor = "#2E3192"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F4F5F9"
+textColor = "#1A1F36"
+font = "Plus Jakarta Sans:https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap, sans-serif"
+baseRadius = "10px"
+borderColor = "#E6E8F0"
+showSidebarBorder = true
+headingFontWeights = [700, 700, 600]
+
+[theme.sidebar]
+backgroundColor = "#F7F8FB"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#1A1F36"
+primaryColor = "#2E3192"
+
+[client]
+toolbarMode = "viewer"
+
+[browser]
+gatherUsageStats = false

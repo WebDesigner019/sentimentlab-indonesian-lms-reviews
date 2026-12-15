@@ -1,0 +1,21 @@
+# Data and anything derived from review text (added back later in anonymized form)
+data/
+labeling/
+reports/
+models/
+docs/screenshots/
+
+# Old app versions
+app/app_old.py
+app/app_v2.py
+app/style_v2.css
+
+# Python / environment
+__pycache__/
+*.pyc
+.venv/
+venv/
+.streamlit/secrets.toml
+
+# Archives
+*.zip

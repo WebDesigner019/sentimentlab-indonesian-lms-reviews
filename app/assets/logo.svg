@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 32" width="180" height="32" role="img" aria-label="SentimentLab">
+  <rect x="2" y="14" width="5" height="12" rx="1.5" fill="#E5484D"/>
+  <rect x="10" y="9" width="5" height="17" rx="1.5" fill="#8D96A8"/>
+  <rect x="18" y="4" width="5" height="22" rx="1.5" fill="#2F7BDE"/>
+  <text x="32" y="23" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-size="18" font-weight="700" fill="#1A1F36">SentimentLab</text>
+</svg>
