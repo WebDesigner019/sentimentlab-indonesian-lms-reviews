@@ -1,21 +1,19 @@
-# Review data and anything that still contains review text or real app names.
-# These stay on the authors' machine; the app only needs app/data, models/ and reports/metrics.json.
+# Private data: review text, real app names, labeling sheets and full evaluation results.
+# None of it is needed to run the app, which reads models/ and app/data/ only.
 /data/
 /labeling/
-/reports/*
-!/reports/metrics.json
+/private/
+/reports/
 /docs/screenshots/
+*.xlsx
 
-# Old app versions
-/app/app_old.py
-/app/app_v2.py
-/app/style_v2.css
-
-# Python / environment
+# Python and environment
 __pycache__/
 *.pyc
 .venv/
 venv/
+.pytest_cache/
+.ruff_cache/
 .streamlit/secrets.toml
 
 # Archives

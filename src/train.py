@@ -1,12 +1,9 @@
 """Step 2: train and evaluate Multinomial Naive Bayes vs Linear SVM.
 
-Training data: star-labeled reviews NOT in the gold set.
-Test data:     the gold set (400 reviews).
-  * If labeling/gold_labeling_sheet_prefilled.xlsx has >=90% rows checked = yes (or,
-    failing that, labeling/gold_labeling_sheet.xlsx has >=90% final_label filled in),
-    the gold set is scored against those text-based labels (the real evaluation).
-  * Otherwise it falls back to star-based labels, so the pipeline still runs
-    while the team is labeling.
+Training data: star-labeled reviews NOT in the test set.
+Test data:     400 held-out reviews labeled from their text (labeling/test_labels.xlsx,
+               sheet "Label", columns review_id and label). If that file is missing, the
+               star-based labels are used instead so the pipeline still runs.
 
 Four configurations are compared, each tuned with 5-fold stratified CV on macro-F1:
   NB             MultinomialNB, learned class priors
@@ -14,8 +11,8 @@ Four configurations are compared, each tuned with 5-fold stratified CV on macro-
   SVM            LinearSVC
   SVM-balanced   LinearSVC, class_weight="balanced"
 
-Outputs: models/nb.joblib, models/svm.joblib (the best variant of each family),
-         reports/metrics.json, reports/misclassified.csv
+Outputs: models/nb.joblib, models/svm.joblib (the best variant of each family);
+         full metrics and the misclassified test reviews in reports/private/ (not committed).
 
 Run:  python src/train.py
 """
@@ -27,8 +24,7 @@ import joblib
 import numpy as np
 import pandas as pd
 from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.metrics import (accuracy_score, classification_report, cohen_kappa_score,
-                             confusion_matrix, f1_score)
+from sklearn.metrics import accuracy_score, classification_report, confusion_matrix, f1_score
 from sklearn.model_selection import GridSearchCV, StratifiedKFold
 from sklearn.naive_bayes import MultinomialNB
 from sklearn.pipeline import Pipeline
@@ -36,10 +32,9 @@ from sklearn.svm import LinearSVC
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data" / "processed" / "lms_reviews.csv"
-SHEETS = [ROOT / "labeling" / "gold_labeling_sheet_prefilled.xlsx",  # AI-suggested, reviewed by one person
-          ROOT / "labeling" / "gold_labeling_sheet.xlsx"]            # fully manual
+TEST_LABELS = ROOT / "labeling" / "test_labels.xlsx"
 MODELS = ROOT / "models"
-REPORTS = ROOT / "reports"
+REPORTS = ROOT / "reports" / "private"
 LABELS = ["negative", "neutral", "positive"]
 SEED = 42
 
@@ -57,44 +52,22 @@ CONFIGS = {
 }
 
 
-def load_gold_labels(df: pd.DataFrame):
-    """Return (labels Series indexed by review_id, source string, annotation stats)."""
-    gold = df[df["in_gold"]].set_index("review_id")
-    norm = lambda s: s.astype(str).str.strip().str.lower().replace({"nan": ""})
-    for path in SHEETS:
-        if not path.exists():
-            continue
-        stats = {"sheet": path.name}
-        sheet = pd.read_excel(path, sheet_name="Label").set_index("review_id")
-        if "final_label" not in sheet.columns and "label" in sheet.columns:  # simplified checking sheet
-            sheet = sheet.rename(columns={"label": "final_label"})
-        final = norm(sheet["final_label"])
-        usable = final.isin(LABELS)
-        if "checked" in sheet.columns:
-            usable &= norm(sheet["checked"]).isin(["yes", "y", "ya"])
-            source = "AI-suggested, reviewed by one person (final_label)"
-        else:
-            source = "human (final_label)"
-        filled = final[usable]
-        if len(filled) < 0.9 * len(gold):
-            print(f"{path.name}: {len(filled)}/{len(gold)} usable labels (need 90%).")
-            continue
-        if "annotator_1" in sheet.columns and "annotator_2" in sheet.columns:
-            a1, a2 = norm(sheet["annotator_1"]), norm(sheet["annotator_2"])
-            both = a1.isin(LABELS) & a2.isin(LABELS)
-            if both.sum() > 0:
-                stats["annotator_agreement"] = float((a1[both] == a2[both]).mean())
-                stats["cohens_kappa"] = float(cohen_kappa_score(a1[both], a2[both]))
-                stats["double_annotated"] = int(both.sum())
-        if "suggested_label" in sheet.columns:
-            sugg = norm(sheet["suggested_label"]).loc[filled.index]
-            stats["suggestion_kept_by_human"] = float((sugg == filled).mean())
-        star = gold.loc[filled.index, "star_label"]
-        stats["star_vs_human_agreement"] = float((star == filled).mean())
-        stats["star_vs_human_confusion"] = confusion_matrix(filled, star, labels=LABELS).tolist()
-        return filled, source, stats
-    print("Using star labels for the test set until a gold sheet is >=90% done.")
-    return gold["star_label"], "star rating (proxy, text labels not available)", {}
+def load_test_labels(df: pd.DataFrame):
+    """Return (labels Series indexed by review_id, source string, label stats)."""
+    test = df[df["in_gold"]].set_index("review_id")
+    if not TEST_LABELS.exists():
+        print(f"{TEST_LABELS.name} not found: using star labels for the test set.")
+        return test["star_label"], "star rating (proxy)", {}
+    sheet = pd.read_excel(TEST_LABELS, sheet_name="Label").set_index("review_id")
+    labels = sheet["label"].astype(str).str.strip().str.lower()
+    labels = labels[labels.isin(LABELS)]
+    missing = len(test) - len(labels)
+    if missing:
+        print(f"{missing} test reviews have no valid label and are skipped.")
+    star = test.loc[labels.index, "star_label"]
+    stats = {"star_vs_text_label_agreement": float((star == labels).mean()),
+             "star_vs_text_label_confusion": confusion_matrix(labels, star, labels=LABELS).tolist()}
+    return labels, "text-based (AI-suggested, reviewed by one person)", stats
 
 
 def top_features(pipe: Pipeline, n: int = 15) -> dict:
@@ -114,11 +87,11 @@ def main() -> None:
     df = pd.read_csv(DATA)
     df["text_clean"] = df["text_clean"].fillna("")
     train = df[~df["in_gold"]]
-    y_gold, gold_source, ann_stats = load_gold_labels(df)
+    y_gold, gold_source, ann_stats = load_test_labels(df)
     test = df.set_index("review_id").loc[y_gold.index]
 
     print(f"Train: {len(train)} {train['star_label'].value_counts().to_dict()}")
-    print(f"Test (gold): {len(test)} labels from {gold_source} {y_gold.value_counts().to_dict()}")
+    print(f"Test: {len(test)} labels from {gold_source} {y_gold.value_counts().to_dict()}")
 
     cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=SEED)
     results, fitted = {}, {}
@@ -150,14 +123,14 @@ def main() -> None:
         joblib.dump({"pipeline": fitted[name][0], "name": name}, MODELS / f"{family}.joblib")
         best[family] = name
 
-    # Error analysis file for the report (focus: neutral).
+    # Misclassified test reviews, for error analysis.
     rows = []
     for name in best.values():
         pred = fitted[name][1]
         wrong = test.assign(true=y_gold.values, pred=pred)[lambda d: d["true"] != d["pred"]]
         rows.append(wrong.assign(model=name)[["model", "app_code", "star_rating", "review_body",
                                                "text_clean", "true", "pred"]])
-    REPORTS.mkdir(exist_ok=True)
+    REPORTS.mkdir(parents=True, exist_ok=True)
     pd.concat(rows).to_csv(REPORTS / "misclassified.csv")
 
     meta = {
@@ -167,13 +140,13 @@ def main() -> None:
         "test_size": int(len(test)),
         "test_label_source": gold_source,
         "test_distribution": y_gold.value_counts().to_dict(),
-        "annotation": ann_stats,
+        "test_label_stats": ann_stats,
         "labels": LABELS,
         "selected": best,
         "results": results,
     }
     (REPORTS / "metrics.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False))
-    print(f"Saved models {best} and reports/metrics.json")
+    print(f"Saved models {best} and {REPORTS.relative_to(ROOT)}/metrics.json")
 
 
 if __name__ == "__main__":

@@ -1,10 +1,10 @@
-"""Step 1: build the processed dataset and the gold-test labeling sheet.
+"""Step 1: build the processed dataset and the test labeling sheet.
 
-Outputs
+Outputs (both stay local; they contain review text and real app names)
   data/processed/lms_reviews_named.csv  every usable Indonesian review, preprocessed,
-                                        with a star-based label and an `in_gold` flag
-  labeling/gold_labeling_sheet.xlsx     ~400 reviews for the team to hand-label
-                                        (star rating hidden to avoid bias)
+                                        with a star-based label and an `in_gold` (test set) flag
+  labeling/test_labels.xlsx             the 400 test reviews with an empty `label` column,
+                                        labeled from the text with the star rating hidden
 
 Run:  python src/prepare_data.py   (then python src/anonymize.py)
 """
@@ -20,7 +20,7 @@ from preprocess import case_fold, clean, preprocess
 ROOT = Path(__file__).resolve().parents[1]
 RAW = ROOT / "data" / "raw" / "Combined LMS App Review.xlsx"
 OUT = ROOT / "data" / "processed" / "lms_reviews_named.csv"  # real app names: stays local
-SHEET = ROOT / "labeling" / "gold_labeling_sheet.xlsx"
+SHEET = ROOT / "labeling" / "test_labels.xlsx"
 GOLD_PER_STAR = 80  # 5 stars x 80 = 400 reviews
 SEED = 42
 
@@ -68,7 +68,7 @@ def main() -> None:
     print(f"Indonesian-app reviews:      {n_id}")
     print(f"After dedupe / empty filter: {len(df)} (dedupe removed {n_id - n_dedup})")
     print("Star-label distribution:", df["star_label"].value_counts().to_dict())
-    print(f"Gold set: {df['in_gold'].sum()} reviews -> {SHEET.relative_to(ROOT)}")
+    print(f"Test set: {df['in_gold'].sum()} reviews -> {SHEET.relative_to(ROOT)}")
     print(f"Training pool: {(~df['in_gold']).sum()} reviews")
 
 
@@ -77,9 +77,7 @@ def write_labeling_sheet(gold: pd.DataFrame) -> None:
         "review_id": gold["review_id"],
         "app_name": gold["app_name"],
         "review_text": gold["review_body"],
-        "annotator_1": "",
-        "annotator_2": "",
-        "final_label": "",
+        "label": "",
         "notes": "",
     })
     SHEET.parent.mkdir(parents=True, exist_ok=True)
@@ -90,7 +88,7 @@ def write_labeling_sheet(gold: pd.DataFrame) -> None:
 
     wb = load_workbook(SHEET)
     ws = wb["Label"]
-    widths = {"A": 11, "B": 24, "C": 90, "D": 14, "E": 14, "F": 14, "G": 30}
+    widths = {"A": 11, "B": 24, "C": 90, "D": 14, "E": 30}
     for col, w in widths.items():
         ws.column_dimensions[col].width = w
     head_fill = PatternFill("solid", fgColor="DDE7F3")
@@ -102,7 +100,7 @@ def write_labeling_sheet(gold: pd.DataFrame) -> None:
     ws.freeze_panes = "D2"
     dv = DataValidation(type="list", formula1='"positive,neutral,negative"', allow_blank=True)
     ws.add_data_validation(dv)
-    dv.add(f"D2:F{ws.max_row}")
+    dv.add(f"D2:D{ws.max_row}")
     wb["Guidelines"].column_dimensions["A"].width = 120
     for row in wb["Guidelines"].iter_rows(min_row=2):
         row[0].alignment = Alignment(wrap_text=True, vertical="top")
@@ -117,9 +115,9 @@ GUIDELINES = [
     "Mixed reviews: pick the sentiment that dominates. If a review praises the app but the main point is a serious complaint, label negative.",
     "Polite requests that describe a problem ('Tolong diperbaiki, tidak bisa absen') are negative, because a problem is reported.",
     "Sarcasm: label the intended meaning ('Mantap, error terus' = negative).",
-    "Process: two people label every row independently in annotator_1 and annotator_2. Discuss rows where they disagree and write the agreed answer in final_label. If they agree, copy it to final_label.",
+    "Write one of positive, neutral or negative in the label column for every row.",
     "Keep the review_id column unchanged. Do not sort or delete rows. Save as .xlsx in the same place.",
-    "When finished, run: python src/train.py  (it detects final_label automatically and reports Cohen's kappa between annotators).",
+    "When finished, run: python src/anonymize.py, then python src/train.py.",
 ]
 
 

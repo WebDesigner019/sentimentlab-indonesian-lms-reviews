@@ -52,19 +52,20 @@ def main() -> None:
     terms = compile_terms(pd.read_csv(PRIVATE / "mask_terms.csv"))
     df = pd.read_csv(SRC)
 
-    code_of = dict(zip(codes["real_app_name"], codes["code"]))
+    code_of = dict(zip(codes["real_app_name"], codes["code"], strict=True))
     missing = set(df["app_name"]) - set(code_of)
     if missing:
         raise SystemExit(f"{len(missing)} apps have no code in app_code_map.csv")
     df["app_code"] = df["app_name"].map(code_of)
 
     counts: dict = {}
-    df["review_body"] = [mask(str(t), a, terms, counts) for t, a in zip(df["review_body"], df["app_name"])]
+    df["review_body"] = [mask(str(t), a, terms, counts)
+                         for t, a in zip(df["review_body"], df["app_name"], strict=True)]
     print("Re-preprocessing the masked text...")
     df["text_clean"] = df["review_body"].map(preprocess).fillna("")
     # Second pass on the preprocessed text: catches names that only appear after cleaning and
     # stemming, e.g. a name typed with repeated letters, or a phrase whose stems form a name.
-    df["text_clean"] = [mask(t, a, terms, counts) for t, a in zip(df["text_clean"], df["app_name"])]
+    df["text_clean"] = [mask(t, a, terms, counts) for t, a in zip(df["text_clean"], df["app_name"], strict=True)]
 
     df[KEEP].to_csv(OUT, index=False)
     print(f"Wrote {len(df)} rows to {OUT.relative_to(ROOT)}")
