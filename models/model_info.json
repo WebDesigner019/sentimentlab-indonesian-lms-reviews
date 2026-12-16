@@ -1,0 +1,68 @@
+{
+  "scikit_learn_version": "1.10.0",
+  "python_version": "3.13",
+  "trained_at": "2026-12-16T00:50:45",
+  "train_size": 2704,
+  "train_label_source": "star rating (1-2 negative, 3 neutral, 4-5 positive)",
+  "train_distribution": {
+    "positive": 1295,
+    "negative": 1165,
+    "neutral": 244
+  },
+  "features": {
+    "vectorizer": "TfidfVectorizer",
+    "ngram_range": [
+      1,
+      2
+    ],
+    "min_df": 2,
+    "sublinear_tf": true
+  },
+  "tuning": {
+    "search": "GridSearchCV",
+    "cv": "StratifiedKFold(n_splits=5, shuffle=True, random_state=42)",
+    "scoring": "f1_macro",
+    "grids": {
+      "NB": {
+        "alpha": [
+          0.05,
+          0.1,
+          0.3,
+          0.5,
+          1.0
+        ]
+      },
+      "SVM": {
+        "C": [
+          0.05,
+          0.1,
+          0.3,
+          1.0,
+          3.0
+        ]
+      }
+    }
+  },
+  "models": {
+    "nb": {
+      "file": "models/nb.joblib",
+      "configuration": "NB-balanced",
+      "estimator": "MultinomialNB(fit_prior=False)",
+      "best_params": {
+        "alpha": 0.1
+      },
+      "vocabulary_size": 3947,
+      "sha256": "ccbaaa40406d5317c00fadebda553296aed1bb3773a0ece4d5648fe913e580d1"
+    },
+    "svm": {
+      "file": "models/svm.joblib",
+      "configuration": "SVM-balanced",
+      "estimator": "LinearSVC(class_weight='balanced', random_state=42)",
+      "best_params": {
+        "C": 0.3
+      },
+      "vocabulary_size": 3947,
+      "sha256": "d0ee1500969069b119ba6d041c0cd16d9a47e1a9ef40bb01d981e883ba6f42a3"
+    }
+  }
+}

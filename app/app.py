@@ -1,13 +1,14 @@
 """SentimentLab: sentiment analysis of Indonesian university LMS / student portal reviews.
 
-Run from the SentimentLab folder:   streamlit run app/app.py
-(or double-click run_app.bat). The theme lives in .streamlit/config.toml, the CSS in app/style.css.
-The app reads only aggregate counts (app/data), trained models (models/) and metrics (reports/),
-never the review text itself, so it is safe to deploy publicly. Apps appear as codes (App A, App B, ...).
+Run from the repository root:   streamlit run app/app.py
+The theme lives in .streamlit/config.toml, the CSS in app/style.css.
+The app reads only the trained models (models/) and statistics pooled across all apps (app/data/).
+It never loads review text and shows nothing per app, so it is safe to deploy publicly.
 """
 import html
 import json
 import sys
+import warnings
 from pathlib import Path
 
 import joblib
@@ -16,6 +17,7 @@ import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
+from sklearn.exceptions import InconsistentVersionWarning
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = Path(__file__).resolve().parent
@@ -28,13 +30,13 @@ NAMES = [NAME[l] for l in LABELS]
 COLORS = {"negative": "#E5484D", "neutral": "#8D96A8", "positive": "#2F7BDE"}
 COLORS_BY_NAME = {NAME[k]: v for k, v in COLORS.items()}
 TINTS = {"negative": "#FCE4E4", "neutral": "#ECEEF3", "positive": "#E0ECFB"}
-CONFIG_NAME = {"NB": "Naive Bayes", "NB-balanced": "Naive Bayes (balanced)",
-               "SVM": "Linear SVM", "SVM-balanced": "Linear SVM (balanced)"}
 MODEL_HELP = {
     "Naive Bayes": "Learns how often each word appears in each sentiment and gives a probability.",
     "Linear SVM": "Draws the widest possible boundary between sentiments; scores are relative.",
 }
-INK, LINE, INDIGO = "#1A1F36", "#E6E8F0", "#2E3192"
+INK, LINE = "#1A1F36", "#E6E8F0"
+MAX_CHARS = 1000
+MAX_ROWS = 5000
 
 st.set_page_config(page_title="SentimentLab", page_icon=str(APP / "assets" / "logo_icon.svg"),
                    layout="wide")
@@ -46,14 +48,26 @@ st.logo(str(APP / "assets" / "logo.svg"), icon_image=str(APP / "assets" / "logo_
 # ---------------------------------------------------------------- data and models
 @st.cache_resource(show_spinner="Loading models...")
 def load_models():
-    """{"Naive Bayes": (pipeline, config name), "Linear SVM": (...)} from models/*.joblib."""
+    """({"Naive Bayes": (pipeline, config name), "Linear SVM": (...)}, error message or None).
+
+    The models only load with the scikit-learn version that saved them; a different version
+    is reported as an error instead of being used with a warning.
+    """
     models = {}
     for fam, label in [("nb", "Naive Bayes"), ("svm", "Linear SVM")]:
         p = ROOT / "models" / f"{fam}.joblib"
-        if p.exists():
-            obj = joblib.load(p)
-            models[label] = (obj["pipeline"], obj["name"])
-    return models
+        if not p.exists():
+            continue
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("error", InconsistentVersionWarning)
+                obj = joblib.load(p)
+        except InconsistentVersionWarning as w:
+            return {}, (f"{p.name} was saved with scikit-learn {w.original_sklearn_version}, but "
+                        f"{w.current_sklearn_version} is installed. Install the versions in "
+                        "requirements.txt (pip install -r requirements.txt).")
+        models[label] = (obj["pipeline"], obj["name"])
+    return models, None
 
 
 DATA = APP / "data"
@@ -61,12 +75,12 @@ DATA = APP / "data"
 
 @st.cache_data(show_spinner=False)
 def load_counts():
-    return pd.read_csv(DATA / "overview_counts.csv")
+    return pd.read_csv(DATA / "pooled_counts.csv")
 
 
 @st.cache_data(show_spinner=False)
 def load_words():
-    return pd.read_csv(DATA / "overview_words.csv")
+    return pd.read_csv(DATA / "pooled_words.csv")
 
 
 @st.cache_data(show_spinner=False)
@@ -75,9 +89,8 @@ def load_facts():
 
 
 @st.cache_data(show_spinner=False)
-def load_metrics():
-    p = ROOT / "reports" / "metrics.json"
-    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
+def load_model_info():
+    return json.loads((ROOT / "models" / "model_info.json").read_text(encoding="utf-8"))
 
 
 def scores(pipe, texts):
@@ -161,14 +174,13 @@ def sentiment_cells(v):
     return f"background-color:{TINTS[key]};color:{INK};font-weight:600" if key in TINTS else ""
 
 
-def setting(params: dict) -> str:
-    return ", ".join(f"{k.split('__')[-1]} = {v}" for k, v in params.items())
-
-
-models = load_models()
-metrics = load_metrics()
+models, model_error = load_models()
+if model_error:
+    st.error(model_error)
+    st.stop()
 if not models:
-    st.error("No trained models found. Run `python src/prepare_data.py`, then `python src/train.py`.")
+    st.error("No trained models found in models/. They are created by `python src/train.py`, "
+             "which needs the private dataset.")
     st.stop()
 
 
@@ -185,8 +197,8 @@ def overview():
               "Classifies Indonesian student reviews of university apps as Negative, Neutral or Positive.")
     actions = [(PAGES["try"], "Try a review", "Type any review and see its sentiment.", "Analyze a review"),
                (PAGES["file"], "Classify a file", "Upload a CSV or Excel file of reviews.", "Upload a file"),
-               (PAGES["results"], "Model results", "See how accurate the models are.", "View results")]
-    for col, (page, title, line, link) in zip(st.columns(3), actions):
+               (PAGES["about"], "About", "How the data and models were built.", "Read more")]
+    for col, (page, title, line, link) in zip(st.columns(3), actions, strict=False):
         with col.container(border=True):
             st.markdown(f"**{title}**")
             st.caption(line)
@@ -195,60 +207,36 @@ def overview():
 
     counts, words, facts = load_counts(), load_words(), load_facts()
     st.subheader(f"What {facts['reviews']:,} reviews say")
-    a, b = st.columns([1, 1.4], vertical_alignment="bottom")
-    source = a.radio("Sentiment source", ["Model prediction", "Star rating"], horizontal=True,
-                     help="Model prediction uses the model chosen in the sidebar. "
-                          "Star rating: 1-2 stars Negative, 3 Neutral, 4-5 Positive.")
-    codes = sorted(counts["app_code"].unique(), key=lambda c: (len(c), c))
-    apps = b.multiselect("Apps", codes, placeholder="All apps",
-                         help="App names are replaced by codes, ordered by number of reviews.")
+    source = st.radio("Sentiment source", ["Model prediction", "Star rating"], horizontal=True,
+                      help="Model prediction uses the model chosen in the sidebar. "
+                           "Star rating: 1-2 stars Negative, 3 Neutral, 4-5 Positive.")
     src = {"Naive Bayes": "nb", "Linear SVM": "svm"}[st.session_state["model"]] \
         if source == "Model prediction" else "star"
     data = counts[counts["source"] == src]
     wdata = words[words["source"] == src]
-    if apps:
-        data, wdata = data[data["app_code"].isin(apps)], wdata[wdata["app_code"].isin(apps)]
-    if data.empty:
-        st.info("No reviews match this filter. Clear the app filter to see all apps.")
-        return
-
-    n_apps = data["app_code"].nunique()
     st.html(split_bar(data.groupby("sentiment")["reviews"].sum(), counted=True) +
-            f"<p class='sl-facts'>{int(data['reviews'].sum()):,} reviews from {n_apps} "
-            f"app{'s' if n_apps != 1 else ''}, {data['year'].min()} to {data['year'].max()}, "
-            f"average rating {data['star_sum'].sum() / data['reviews'].sum():.2f} stars.</p>")
+            f"<p class='sl-facts'>{facts['reviews']:,} reviews from {facts['apps']} apps, "
+            f"{facts['first_year']} to {facts['last_year']}, "
+            f"average rating {facts['average_rating']:.2f} stars.</p>")
+    st.caption("The apps are anonymized and this page shows only statistics pooled across all of them.")
 
-    data = data.assign(Sentiment=data["sentiment"].map(NAME))
-    st.subheader("Sentiment by app")
-    per_app = data.groupby("app_code")["reviews"].sum().sort_values(ascending=False)
-    top_apps = per_app.head(12).index
-    by_app = (data[data["app_code"].isin(top_apps)].groupby(["app_code", "Sentiment"])["reviews"].sum()
-              .reset_index())
-    by_app["share"] = by_app["reviews"] / by_app.groupby("app_code")["reviews"].transform("sum") * 100
-    order = by_app[by_app["Sentiment"] == "Negative"].sort_values("share")["app_code"].tolist()
-    order += [x for x in top_apps if x not in order]
-    fig = px.bar(by_app, y="app_code", x="share", color="Sentiment", orientation="h",
-                 color_discrete_map=COLORS_BY_NAME,
-                 category_orders={"Sentiment": NAMES, "app_code": order},
-                 hover_data={"reviews": True, "share": ":.1f"},
-                 labels={"share": "Share of the app's reviews (%)", "app_code": ""})
-    fig.update_xaxes(range=[0, 100])
-    chart(style_fig(fig, 440))
-    st.caption("The 12 apps with the most reviews, most negative at the bottom. "
-               "Apps are anonymized: App A has the most reviews.")
     st.subheader("Reviews per year")
-    by_year = data.groupby(["year", "Sentiment"])["reviews"].sum().reset_index()
-    fig = px.bar(by_year, x="year", y="reviews", color="Sentiment",
-                 color_discrete_map=COLORS_BY_NAME, category_orders={"Sentiment": NAMES},
-                 labels={"year": "Year", "reviews": "Reviews"})
-    fig.update_xaxes(dtick=1)
+    by_year = (data.assign(Sentiment=data["sentiment"].map(NAME))
+               .groupby(["period", "Sentiment"])["reviews"].sum().reset_index())
+    fig = px.bar(by_year, x="period", y="reviews", color="Sentiment",
+                 color_discrete_map=COLORS_BY_NAME,
+                 category_orders={"Sentiment": NAMES, "period": sorted(by_year["period"].unique())},
+                 labels={"period": "Year", "reviews": "Reviews"})
+    fig.update_xaxes(type="category")
     chart(style_fig(fig, 340))
+    st.caption("Years with few reviews are merged so that every bar segment has at least 11 reviews.")
 
     st.subheader("Most frequent words")
     st.caption("After preprocessing, so words are in their root form and common words are removed. "
-               "Campus, app and city names were replaced by namakampus and namakota before training.")
-    for col, lab in zip(st.columns(3, gap="large"), LABELS):
-        top = (wdata[wdata["sentiment"] == lab].groupby("word")["count"].sum()
+               "Only words that appear in at least 10 reviews are shown. Campus and app names were "
+               "replaced by the placeholder namakampus before training.")
+    for col, lab in zip(st.columns(3, gap="large"), LABELS, strict=False):
+        top = (wdata[wdata["sentiment"] == lab].set_index("word")["count"]
                .sort_values(ascending=False).head(12).sort_values())
         fig = go.Figure(go.Bar(x=top.values, y=top.index, orientation="h", marker_color=COLORS[lab]))
         fig.update_xaxes(title="Times used")
@@ -272,7 +260,7 @@ def steps_html(s: dict) -> str:
         norm += [(w, "changed", t) if rep != t else (w, "", "") for w in rep.split()]
     stop = [(t, "removed" if (t in STOPWORDS or len(t) <= 1) else "", "") for t in s["normalization"]]
     stem = [(b, "changed", a) if a != b else (b, "", "")
-            for a, b in zip(s["stopword_removal"], s["stemming"])]
+            for a, b in zip(s["stopword_removal"], s["stemming"], strict=False)]
     steps = [
         ("Case folding", "All letters become lowercase.",
          f"<div class='sl-text'>{esc(s['case_folding'])}</div>"),
@@ -292,10 +280,11 @@ def steps_html(s: dict) -> str:
 
 def try_review():
     page_head("Try a review", "Type a review in Indonesian and see which sentiment the model gives it.")
-    text = st.text_area("Review", "Aplikasinya sering error pas mau absen, tolong diperbaiki dong",
-                        height=100)
-    if st.button("Analyze", type="primary"):
-        st.session_state["analyzed"] = text
+    with st.form("review"):
+        text = st.text_area("Review", "Aplikasinya sering error pas mau absen, tolong diperbaiki dong",
+                            height=100, max_chars=MAX_CHARS)
+        if st.form_submit_button("Analyze", type="primary"):
+            st.session_state["analyzed"] = text
     analyzed = st.session_state.get("analyzed")
     if not analyzed or not analyzed.strip():
         st.caption("Press Analyze to see the result.")
@@ -303,6 +292,10 @@ def try_review():
 
     s = preprocess_steps(analyzed)
     label, pipe, cfg = current()
+    vocab = pipe.named_steps["tfidf"].vocabulary_
+    if not any(w in vocab for w in s["final"].split()):
+        st.warning("None of the words in this review are known to the model, so the result is only a "
+                   "guess. The model was trained on Indonesian reviews of university apps.")
     sc = scores(pipe, [s["final"]]).iloc[0]
     with st.container(border=True):
         kind = "probability" if label == "Naive Bayes" else "relative score"
@@ -314,8 +307,6 @@ def try_review():
             o_lab = o_sc.idxmax()
             verb = "also says" if o_lab == sc.idxmax() else "says"
             st.caption(f"{other[0]} {verb} {NAME[o_lab]} ({o_sc[o_lab] * 100:.0f}%).")
-    if analyzed != text:
-        st.caption("The text has changed. Press Analyze again to update the result.")
     with st.expander("How the text was processed"):
         st.html(steps_html(s))
 
@@ -341,6 +332,9 @@ def classify_file():
     if df is None:
         st.caption("No file yet. Upload one, or try 20 sample reviews written for this demo.")
         return
+    if len(df) > MAX_ROWS:
+        st.warning(f"This demo classifies at most {MAX_ROWS:,} rows; only the first {MAX_ROWS:,} are used.")
+        df = df.head(MAX_ROWS)
 
     st.markdown("**2. Choose the text column**")
     text_cols = [c for c in df.columns if c not in ("text_clean", "sentiment", "confidence")
@@ -383,103 +377,6 @@ def classify_file():
                            .encode("utf-8"), "sentimentlab_results.csv", "text/csv", type="primary")
 
 
-# ---------------------------------------------------------------- model results
-def model_results():
-    page_head("Model results", "Scored on 400 labeled test reviews that were never used for training.")
-    if metrics is None:
-        st.warning("No results yet. Run `python src/train.py`, then reload this page.")
-        return
-    res = metrics["results"]
-    pick = lambda f: max(res, key=lambda k: f(res[k]))
-    b_f1, b_acc = pick(lambda r: r["test_macro_f1"]), pick(lambda r: r["test_accuracy"])
-    b_neu = pick(lambda r: r["per_class"]["neutral"]["f1-score"])
-    tiles = [(f"{res[b_f1]['test_macro_f1']:.3f}", f"Best macro-F1, {CONFIG_NAME[b_f1]}"),
-             (f"{res[b_acc]['test_accuracy']:.3f}", f"Best accuracy, {CONFIG_NAME[b_acc]}"),
-             (f"{res[b_neu]['per_class']['neutral']['f1-score']:.3f}", f"Best Neutral F1, {CONFIG_NAME[b_neu]}")]
-    ann = metrics.get("annotation", {})
-    if "star_vs_human_agreement" in ann:
-        tiles.append((f"{ann['star_vs_human_agreement'] * 100:.2f}%", "Star rating matches the test label"))
-    st.html("<div class='sl-stats'>" + "".join(
-        f"<div class='sl-stat'><b>{esc(v)}</b><span>{esc(t)}</span></div>" for v, t in tiles) + "</div>")
-    st.write("Macro-F1 treats the three classes equally, so it shows how well the small Neutral class is handled.")
-
-    tabs = st.tabs(["Comparison", "Confusion matrices", "Top words", "Errors"])
-    with tabs[0]:
-        rows = [{"Model": CONFIG_NAME[n], "Setting": setting(r["best_params"]),
-                 "CV macro-F1": r["cv_macro_f1"], "Accuracy": r["test_accuracy"],
-                 "Macro-F1": r["test_macro_f1"],
-                 **{f"F1 {NAME[l]}": r["per_class"][l]["f1-score"] for l in LABELS}}
-                for n, r in res.items()]
-        table = pd.DataFrame(rows)
-        num = [c for c in table.columns if c not in ("Model", "Setting")]
-        st.dataframe(table.style.format("{:.3f}", subset=num)
-                     .highlight_max(subset=num, props=f"background-color:#E9EAF7;color:{INDIGO};font-weight:700"),
-                     width="stretch", hide_index=True)
-        st.caption("The best value in each column is highlighted. CV macro-F1 is measured on the training "
-                   "data with 5-fold cross-validation; the other columns on the test reviews.")
-        st.subheader("F1-score per class")
-        f1 = pd.DataFrame([{"Model": CONFIG_NAME[n], "Sentiment": NAME[l], "F1": r["per_class"][l]["f1-score"]}
-                           for n, r in res.items() for l in LABELS])
-        fig = px.bar(f1, x="Model", y="F1", color="Sentiment", barmode="group",
-                     color_discrete_map=COLORS_BY_NAME, category_orders={"Sentiment": NAMES},
-                     labels={"Model": "", "F1": "F1-score"})
-        fig.update_yaxes(range=[0, 1], tickvals=[0, 0.25, 0.5, 0.75, 1])
-        chart(style_fig(fig, 360))
-
-    with tabs[1]:
-        st.caption("Rows are the true sentiment, columns what the model predicted. "
-                   "The diagonal holds the correct predictions.")
-        for c, (fam, name) in zip(st.columns(2, gap="large"), metrics["selected"].items()):
-            r = res[name]
-            fig = px.imshow(np.array(r["confusion_matrix"]), x=NAMES, y=NAMES, text_auto=True,
-                            color_continuous_scale=["#F1F2FA", INDIGO],
-                            labels=dict(x="Predicted", y="True", color="Reviews"))
-            fig.update_coloraxes(showscale=False)
-            c.markdown(f"**{CONFIG_NAME[name]}**")
-            chart(style_fig(fig, 340, legend=False), c)
-            rep = (pd.DataFrame(r["per_class"]).T.rename(index=NAME)
-                   .rename(columns={"precision": "Precision", "recall": "Recall",
-                                    "f1-score": "F1", "support": "Reviews"}))
-            c.dataframe(rep.style.format("{:.3f}", subset=["Precision", "Recall", "F1"])
-                        .format("{:.0f}", subset=["Reviews"]), width="stretch")
-
-    with tabs[2]:
-        st.caption("The words that push each model most strongly towards a sentiment.")
-        for c, name in zip(st.columns(2, gap="large"), metrics["selected"].values()):
-            c.markdown(f"**{CONFIG_NAME[name]}**")
-            c.dataframe(pd.DataFrame(res[name]["top_features"]).rename(columns=NAME),
-                        width="stretch", height=560, hide_index=True)
-
-    with tabs[3]:
-        name = metrics["selected"]["nb"]
-        cm = np.array(res[name]["confusion_matrix"])
-        wrong = [{"True": NAME[t], "Predicted": NAME[p], "Reviews": int(cm[i, j])}
-                 for i, t in enumerate(LABELS) for j, p in enumerate(LABELS) if i != j]
-        st.caption(f"{CONFIG_NAME[name]}: {int(cm.sum() - np.trace(cm))} of {int(cm.sum())} test reviews "
-                   "are classified wrongly. The most frequent mistakes:")
-        st.dataframe(pd.DataFrame(wrong).sort_values("Reviews", ascending=False)
-                     .style.map(sentiment_cells, subset=["True", "Predicted"]),
-                     width="stretch", hide_index=True)
-        st.subheader("Why the models get it wrong")
-        st.caption("Examples are paraphrased; the original reviews are not published.")
-        st.dataframe(pd.DataFrame(ERROR_PATTERNS, columns=["Cause", "Example (paraphrased)", "True", "Predicted"])
-                     .style.map(sentiment_cells, subset=["True", "Predicted"]),
-                     width="stretch", hide_index=True)
-
-
-ERROR_PATTERNS = [
-    ("Noisy star labels: a polite feature request with 4 stars", "Please add an option to change the profile photo.",
-     "Neutral", "Positive"),
-    ("Stemming: 'diperbaiki' (to be fixed) becomes 'baik' (good)", "Please fix the bug, it keeps logging me out.",
-     "Negative", "Positive"),
-    ("Mixed review: a complaint and praise together", "Login sometimes fails, but overall the app is good.",
-     "Neutral", "Negative"),
-    ("Regional language the model never saw", "A two-word review in a regional language meaning 'it is great'.",
-     "Positive", "Negative"),
-    ("Sarcasm", "Great app, it only crashes every single time I need it.", "Negative", "Positive"),
-]
-
-
 # ---------------------------------------------------------------- about
 def about():
     page_head("About", "What this project is and how it was built.")
@@ -501,8 +398,9 @@ def about():
                               "and Sastrawi stemming."),
             ("Features", "TF-IDF on single words and word pairs."),
             ("Models", "Naive Bayes and Linear SVM, each with and without class balancing, "
-                       "tuned with 5-fold cross-validation."),
-            ("Evaluation", "Accuracy, precision, recall, F1 per class, macro-F1 and confusion matrices."),
+                       "tuned with 5-fold cross-validation on macro-F1."),
+            ("Evaluation", "Accuracy, per-class F1 and macro-F1 on the test reviews. The results will be "
+                           "published with the accompanying paper."),
             ("App", "This web app, built with Streamlit and Plotly."),
         ]
         st.html("<ol class='sl-method'>" + "".join(
@@ -518,7 +416,18 @@ def about():
         st.dataframe(facts, hide_index=True, width="stretch")
         st.subheader("Test labels")
         st.write("Star ratings do not always match what a review says, so the test reviews were labeled "
-                 "from their text. Test labels were pre-filled automatically and then checked by the team.")
+                 "from their text. The labels were suggested automatically by an AI assistant reading "
+                 "only the text, and reviewed by one team member, who kept every suggestion.")
+
+    st.subheader("Models")
+    info = load_model_info()
+    for fam, label in [("nb", "Naive Bayes"), ("svm", "Linear SVM")]:
+        m = info["models"][fam]
+        params = ", ".join(f"{k} = {v}" for k, v in m["best_params"].items())
+        st.markdown(f"**{label}:** `{m['estimator']}` with {params}, on TF-IDF features of single words "
+                    f"and word pairs (vocabulary of {m['vocabulary_size']:,} terms).")
+    st.caption(f"Trained on {info['train_size']:,} reviews with scikit-learn {info['scikit_learn_version']}. "
+               "The configuration of each family with the best cross-validated macro-F1 was kept.")
 
 
 # ---------------------------------------------------------------- navigation and sidebar
@@ -526,7 +435,6 @@ PAGES = {
     "overview": st.Page(overview, title="Overview", icon=":material/home:", default=True),
     "try": st.Page(try_review, title="Try a review", icon=":material/edit_note:", url_path="try"),
     "file": st.Page(classify_file, title="Classify a file", icon=":material/upload_file:", url_path="classify"),
-    "results": st.Page(model_results, title="Model results", icon=":material/analytics:", url_path="results"),
     "about": st.Page(about, title="About", icon=":material/info:", url_path="about"),
 }
 pg = st.navigation(list(PAGES.values()))
@@ -535,4 +443,5 @@ with st.sidebar:
         st.session_state["model"] = next(iter(models))
     st.radio("Model", list(models), key="model",
              help=" ".join(f"{k}: {MODEL_HELP[k]}" for k in models))
+    st.caption("A research demo. Do not use it for decisions about individual people.")
 pg.run()
