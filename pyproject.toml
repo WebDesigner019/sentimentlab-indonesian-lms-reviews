@@ -1,0 +1,15 @@
+# Tool settings only. Dependencies for the app and deployment live in requirements.txt.
+[tool.ruff]
+line-length = 120
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["E731", "E741"]
+
+[tool.ruff.lint.per-file-ignores]
+"src/prepare_data.py" = ["E501"]  # labeling guideline sentences
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
