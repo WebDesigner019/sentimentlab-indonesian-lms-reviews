@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "SentimentLab: sentiment classification of Indonesian university app reviews"
+type: software
+authors:
+  - given-names: Muhammad Mansur
+    family-names: Adam
+  - name: Kurniawati
+  - name: Juni Marta
+  - name: Hosilawati
+repository-code: "https://github.com/WebDesigner019/sentimentlab-indonesian-lms-reviews"
+url: "https://sentimentlab.streamlit.app/"
+license: MIT
+date-released: "2026-12-16"
+keywords:
+  - sentiment analysis
+  - Indonesian
+  - text classification
+  - naive bayes
+  - svm
