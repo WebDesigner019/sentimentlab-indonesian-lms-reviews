@@ -148,8 +148,11 @@ The saved models only load with the scikit-learn version pinned in `requirements
 
 ## Credits and license
 
-Built by Muhammad Mansur Adam (lead: pipeline, models, web app) with Kurniawati, Juni Marta and
-Hosilawati.
+Built by Muhammad Mansur Adam.
 
 The code is released under the [MIT License](LICENSE). The trained models and the aggregate files in
 `app/data/` are provided for research and demonstration use. Review content belongs to the reviewers.
+
+## Acknowledgements
+
+Thanks to Kurniawati, Juni Marta and Hosilawati, who worked with me on the original course project.

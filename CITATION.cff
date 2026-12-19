@@ -5,9 +5,6 @@ type: software
 authors:
   - given-names: Muhammad Mansur
     family-names: Adam
-  - name: Kurniawati
-  - name: Juni Marta
-  - name: Hosilawati
 repository-code: "https://github.com/WebDesigner019/sentimentlab-indonesian-lms-reviews"
 url: "https://sentimentlab.streamlit.app/"
 license: MIT
